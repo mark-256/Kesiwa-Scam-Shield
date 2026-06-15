@@ -1,0 +1,9 @@
+fastapi
+uvicorn[standard]
+redis
+asyncpg
+pydantic
+requests
+python-telegram-bot>=20.0
+aiohttp
+python-multipart

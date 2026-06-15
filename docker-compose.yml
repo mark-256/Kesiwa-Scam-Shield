@@ -1,0 +1,76 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15
+    environment:
+      POSTGRES_USER: kesiwa
+      POSTGRES_PASSWORD: secure_password
+      POSTGRES_DB: kesiwa
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    expose:
+      - "5432"
+  
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+  
+  api:
+    build: 
+      context: .
+      dockerfile: backend/Dockerfile
+    command: uvicorn api.routes:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8000:8000"
+    depends_on:
+      - postgres
+      - redis
+    environment:
+      - DATABASE_URL=postgresql://kesiwa:secure_password@postgres/kesiwa
+      - REDIS_URL=redis://redis:6379/0
+  
+  bot:
+    build:
+      context: ./bot
+      dockerfile: Dockerfile
+    volumes:
+      - ./bot:/app
+      - ./backend/ml:/app/ml
+      - ./backend/database:/app/database
+    depends_on:
+      - api
+    environment:
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
+      - API_URL=http://api:8000/api/v1
+    env_file:
+      - .env
+  
+  sms:
+    build:
+      context: ./sms_forwarding
+      dockerfile: Dockerfile
+    ports:
+      - "5001:5001"
+    depends_on:
+      - api
+    environment:
+      - KESIWA_API_BASE=http://api:8000/api/v1
+      - AFRICASTALKING_USERNAME=${AFRICASTALKING_USERNAME:-sandbox}
+      - AFRICASTALKING_API_KEY=${AFRICASTALKING_API_KEY}
+      - SMS_SHORTCODE=${SMS_SHORTCODE:-1555}
+      - SMS_SERVICE_PORT=5001
+
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - api
+
+volumes:
+  postgres_data:

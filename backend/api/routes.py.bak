@@ -1,0 +1,240 @@
+import os
+import json
+from typing import List, Optional
+
+import asyncpg
+from fastapi import FastAPI
+from pydantic import BaseModel
+from datetime import datetime
+import redis
+
+from database.db import get_pool, init_pool, close_pool
+from database.redis_client import get_redis_client
+
+app = FastAPI(title="Kesiwa API", description="Scam Prevention System for Kenya")
+
+redis_client = get_redis_client(os.getenv("REDIS_URL", "redis://localhost:6379/0"))
+
+
+class CheckRequest(BaseModel):
+    identifier: str
+    identifier_type: str
+
+
+class CheckResponse(BaseModel):
+    identifier: str
+    is_scam: bool
+    confidence: float
+    scam_type: Optional[str]
+    message: str
+    report_count: int
+
+
+class BatchCheckRequest(BaseModel):
+    identifiers: List[str]
+    identifier_type: str = "phone"
+
+
+class BatchCheckResponse(BaseModel):
+    results: List[CheckResponse]
+    flagged: List[str]
+
+
+class ReportRequest(BaseModel):
+    identifier: str
+    identifier_type: str
+    scam_type: str
+    description: Optional[str]
+    reporter_id: Optional[str]
+
+
+class WebhookAlertRequest(BaseModel):
+    identifier: str
+    identifier_type: str = "phone"
+    scam_type: str = "other"
+    confidence: Optional[float] = None
+    description: Optional[str] = None
+    reporter_id: Optional[str] = None
+
+
+@app.on_event("startup")
+async def startup():
+    await init_pool()
+
+
+@app.on_event("shutdown")
+async def shutdown():
+    await close_pool()
+
+
+async def check_identifier_response(request: CheckRequest):
+    cache_key = f"{request.identifier_type}:{request.identifier}"
+    cached = redis_client.get(cache_key)
+    if cached:
+        data = json.loads(cached)
+        data.setdefault("identifier", request.identifier)
+        return CheckResponse.model_validate(data)
+
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        result = await conn.fetchrow(
+            """
+            SELECT scam_type, confidence_score, report_count, status
+            FROM scammers
+            WHERE identifier = $1 AND identifier_type = $2 AND status = 'active'
+            """,
+            request.identifier, request.identifier_type
+        )
+
+    if not result:
+        from ml.scam_detector import predict_scam
+        ml_result = predict_scam(request.identifier, request.identifier_type)
+
+        response = CheckResponse(
+            identifier=request.identifier,
+            is_scam=ml_result['is_scam'],
+            confidence=ml_result['confidence'],
+            scam_type=ml_result.get('scam_type'),
+            message="⚠️ This has been reported as a scam!" if ml_result['is_scam']
+                    else "✅ This identifier appears safe, but always stay vigilant.",
+            report_count=0
+        )
+    else:
+        response = CheckResponse(
+            identifier=request.identifier,
+            is_scam=result['status'] == 'active',
+            confidence=result['confidence_score'],
+            scam_type=result['scam_type'],
+            message=f"🚨 SCAM ALERT! This {request.identifier_type} has been reported {result['report_count']} times.",
+            report_count=result['report_count']
+        )
+
+    redis_client.setex(cache_key, 3600, response.model_dump_json())
+
+    return response
+
+
+@app.post("/api/v1/check", response_model=CheckResponse)
+async def check_identifier(request: CheckRequest):
+    return await check_identifier_response(request)
+
+
+@app.post("/v1/check", response_model=CheckResponse)
+async def check_identifier_v1(request: CheckRequest):
+    return await check_identifier_response(request)
+
+
+@app.post("/api/v1/batch-check", response_model=BatchCheckResponse)
+async def batch_check_identifiers(request: BatchCheckRequest):
+    results = [
+        await check_identifier_response(
+            CheckRequest(identifier=identifier, identifier_type=request.identifier_type)
+        )
+        for identifier in request.identifiers
+    ]
+    flagged = [
+        result.identifier for result in results if result.is_scam and result.confidence > 0.7
+    ]
+    return BatchCheckResponse(results=results, flagged=flagged)
+
+
+@app.post("/v1/batch-check", response_model=BatchCheckResponse)
+async def batch_check_identifiers_v1(request: BatchCheckRequest):
+    return await batch_check_identifiers(request)
+
+
+@app.post("/api/v1/report")
+async def report_scam(request: ReportRequest):
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        existing = await conn.fetchrow(
+            "SELECT id, report_count FROM scammers WHERE identifier = $1 AND identifier_type = $2",
+            request.identifier, request.identifier_type
+        )
+        
+        if existing:
+            await conn.execute(
+                """
+                UPDATE scammers 
+                SET report_count = report_count + 1, 
+                    last_reported = NOW(),
+                    confidence_score = LEAST(confidence_score + 0.1, 1.0)
+                WHERE id = $1
+                """,
+                existing['id']
+            )
+        else:
+            await conn.execute(
+                """
+                INSERT INTO scammers (identifier, identifier_type, scam_type, confidence_score, notes)
+                VALUES ($1, $2, $3, $4, $5)
+                """,
+                request.identifier, request.identifier_type, 
+                request.scam_type, 0.6, request.description
+            )
+        
+        await conn.execute(
+            """
+            INSERT INTO reports (reporter_id, identifier, identifier_type, description)
+            VALUES ($1, $2, $3, $4)
+            """,
+            request.reporter_id, request.identifier, 
+            request.identifier_type, request.description
+        )
+    
+    cache_key = f"{request.identifier_type}:{request.identifier}"
+    redis_client.delete(cache_key)
+    
+    return {"status": "success", "message": "Report submitted. Thank you for helping others!"}
+
+
+@app.post("/v1/report")
+async def report_scam_v1(request: ReportRequest):
+    return await report_scam(request)
+
+
+@app.post("/api/v1/webhook/kesiwa")
+async def receive_scam_alert(request: WebhookAlertRequest):
+    return await report_scam(
+        ReportRequest(
+            identifier=request.identifier,
+            identifier_type=request.identifier_type,
+            scam_type=request.scam_type,
+            description=request.description,
+            reporter_id=request.reporter_id,
+        )
+    )
+
+
+@app.post("/v1/webhook/kesiwa")
+async def receive_scam_alert_v1(request: WebhookAlertRequest):
+    return await receive_scam_alert(request)
+
+
+@app.get("/api/v1/stats")
+async def get_stats():
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        total_scammers = await conn.fetchval("SELECT COUNT(*) FROM scammers WHERE status = 'active'")
+        total_reports = await conn.fetchval("SELECT COUNT(*) FROM reports")
+        top_scams = await conn.fetch(
+            """
+            SELECT scam_type, COUNT(*) as count 
+            FROM scammers 
+            GROUP BY scam_type 
+            ORDER BY count DESC 
+            LIMIT 5
+            """
+        )
+    
+    return {
+        "total_scammers": total_scammers or 0,
+        "total_reports": total_reports or 0,
+        "top_scam_types": [dict(t) for t in (top_scams or [])],
+        "last_updated": datetime.now().isoformat()
+    }
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}

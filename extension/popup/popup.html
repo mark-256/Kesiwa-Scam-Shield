@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <style>
+        body {
+            width: 350px;
+            padding: 15px;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+        }
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 10px;
+            border-radius: 8px;
+            margin-bottom: 15px;
+            text-align: center;
+        }
+        .status-card {
+            padding: 10px;
+            border-radius: 8px;
+            margin-bottom: 10px;
+            border: 1px solid #ddd;
+        }
+        .safe {
+            background: #d4edda;
+            border-color: #c3e6cb;
+            color: #155724;
+        }
+        .warning {
+            background: #f8d7da;
+            border-color: #f5c6cb;
+            color: #721c24;
+        }
+        .btn {
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 8px 15px;
+            border-radius: 5px;
+            cursor: pointer;
+            width: 100%;
+            margin-top: 10px;
+        }
+        .btn:hover {
+            background: #5a67d8;
+        }
+        .report-btn {
+            background: #dc3545;
+        }
+        .report-btn:hover {
+            background: #c82333;
+        }
+        input {
+            width: 100%;
+            padding: 8px;
+            margin: 5px 0;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h3>🛡️ Kesiwa Scam Shield</h3>
+        <small>Protecting Kenyans Online</small>
+    </div>
+    
+    <div id="currentSiteStatus" class="status-card">
+        <strong>Current Site:</strong> <span id="currentUrl">Loading...</span>
+        <div id="statusMessage">Checking...</div>
+    </div>
+    
+    <div>
+        <label>Check a phone number or Paybill:</label>
+        <input type="text" id="checkInput" placeholder="e.g., 0712345678 or Paybill 123456">
+        <button id="checkBtn" class="btn">Check Now</button>
+    </div>
+    
+    <div id="checkResult" style="margin-top: 10px;"></div>
+    
+    <button id="reportBtn" class="btn report-btn">Report a Scam</button>
+    
+    <div style="margin-top: 15px; font-size: 12px; text-align: center; color: #666;">
+        <a href="#" id="statsLink">View Dashboard</a> | 
+        <a href="#" id="shareLink">Share Alert</a>
+    </div>
+    
+    <script src="popup.js"></script>
+</body>
+</html>
