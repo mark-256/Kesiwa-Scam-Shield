@@ -1,0 +1,37 @@
+{
+  "dashboard": {
+    "title": "Kesiwa Monitoring",
+    "panels": [
+      {
+        "title": "API Requests per Second",
+        "type": "graph",
+        "targets": [
+          {
+            "expr": "rate(http_requests_total[1m])",
+            "legendFormat": "Requests"
+          }
+        ]
+      },
+      {
+        "title": "Scam Detection Rate",
+        "type": "stat",
+        "targets": [
+          {
+            "expr": "rate(scam_detections_total[1h])",
+            "legendFormat": "Detections/hour"
+          }
+        ]
+      },
+      {
+        "title": "Response Time (ms)",
+        "type": "graph",
+        "targets": [
+          {
+            "expr": "histogram_quantile(0.95, rate(http_request_duration_seconds_bucket[5m])) * 1000",
+            "legendFormat": "P95"
+          }
+        ]
+      }
+    ]
+  }
+}

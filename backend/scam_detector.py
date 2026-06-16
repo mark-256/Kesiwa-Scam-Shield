@@ -443,3 +443,129 @@ class ScamDetector:
 
 
 detector = ScamDetector()
+
+# Add more scam patterns
+EXTENDED_PATTERNS = {
+    'loan_scam': {
+        'keywords': [
+            'loan approved', 'instant loan', 'no credit check', 'same day loan',
+            'registration fee', 'processing fee', 'collateral required',
+            'loan offer', 'emergency loan', 'quick cash'
+        ],
+        'urgency': ['limited time', 'expires today', 'last chance'],
+        'risk_multiplier': 1.3
+    },
+    
+    'job_scam': {
+        'keywords': [
+            'work from home', 'remote position', 'data entry', 'virtual assistant',
+            'processing fee', 'training fee', 'startup fee', 'registration fee',
+            'guaranteed income', 'easy money', 'no experience'
+        ],
+        'urgency': ['limited positions', 'apply now', 'immediate start'],
+        'risk_multiplier': 1.2
+    },
+    
+    'tech_support_scam': {
+        'keywords': [
+            'virus detected', 'computer infected', 'windows support',
+            'mac support', 'tech support', 'software license',
+            'renew subscription', 'security alert', 'hacked account'
+        ],
+        'urgency': ['immediate action', 'account will be closed', 'suspended'],
+        'risk_multiplier': 1.4
+    },
+    
+    'gov_impersonation': {
+        'keywords': [
+            'kra', 'government', 'official', 'tax refund', 'penalty',
+            'kplc', 'nairobi water', 'county government', 'court summons',
+            'legal action', 'arrest warrant', 'kenya power'
+        ],
+        'urgency': ['legal action', 'arrest', 'immediate payment'],
+        'risk_multiplier': 1.5
+    },
+    
+    'shopping_scam': {
+        'keywords': [
+            'clearance sale', 'limited stock', 'flash sale', 'discount code',
+            'free shipping', 'price error', 'best deal', 'going out of business'
+        ],
+        'urgency': ['ending soon', 'last day', 'while supplies last'],
+        'risk_multiplier': 1.1
+    },
+    
+    'charity_scam': {
+        'keywords': [
+            'donation', 'orphanage', 'children\'s home', 'medical appeal',
+            'funeral fundraiser', 'prayer request', 'church offering',
+            'natural disaster', 'emergency relief'
+        ],
+        'urgency': ['urgent help needed', 'emergency', 'crisis'],
+        'risk_multiplier': 1.2
+    },
+    
+    'crypto_scam': {
+        'keywords': [
+            'bitcoin', 'ethereum', 'crypto mining', 'cloud mining',
+            'investment pool', 'trading signals', 'pump and dump',
+            'whale account', 'guaranteed returns', 'staking rewards'
+        ],
+        'urgency': ['limited slots', 'bonus expires', 'price about to explode'],
+        'risk_multiplier': 1.6
+    },
+    
+    'blackmail_scam': {
+        'keywords': [
+            'compromising photos', 'evidence', 'proof of infidelity',
+            'secret recording', 'webcam capture', 'personal information leaked',
+            'pay to delete', 'silence payment'
+        ],
+        'urgency': ['24 hours', 'immediate payment', 'will send to contacts'],
+        'risk_multiplier': 1.8
+    }
+}
+
+# Add machine learning inspired scoring
+def calculate_ml_score(self, text: str, scam_type: str) -> float:
+    """Calculate a score based on multiple factors"""
+    score = 0.0
+    
+    # Factor 1: Keyword density
+    words = text.lower().split()
+    keywords = self.patterns.get(scam_type, {}).get('keywords', [])
+    keyword_matches = sum(1 for kw in keywords if kw in text.lower())
+    score += min(keyword_matches * 0.1, 0.4)
+    
+    # Factor 2: Urgency words
+    urgency_words = ['immediately', 'urgent', 'now', 'today only', 'last chance', 'expires']
+    urgency_count = sum(1 for uw in urgency_words if uw in text.lower())
+    score += min(urgency_count * 0.1, 0.3)
+    
+    # Factor 3: Request for money
+    money_phrases = ['send money', 'transfer', 'payment', 'fee', 'deposit', 'withdraw']
+    score += sum(0.05 for mp in money_phrases if mp in text.lower())
+    
+    # Factor 4: Length (very short messages are suspicious)
+    if len(text) < 20:
+        score += 0.1
+    
+    # Factor 5: Contains phone number
+    import re
+    if re.search(r'\d{10,}', text):
+        score += 0.15
+    
+    return min(score, 1.0)
+
+# Add to detect_scam_from_message method
+def detect_scam_with_ml(self, message: str) -> Dict:
+    """Use ML-inspired scoring for detection"""
+    base_result = self.detect_scam_from_message(message)
+    
+    if base_result['is_scam']:
+        # Enhance with ML score
+        ml_score = self.calculate_ml_score(message, base_result['scam_type'])
+        base_result['confidence'] = (base_result['confidence'] + ml_score) / 2
+        base_result['ml_score'] = ml_score
+    
+    return base_result
